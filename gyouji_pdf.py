@@ -21,7 +21,7 @@ def col_of(x):
 def parse(path, year, month):
     page = fitz.open(path)[0]
     words = page.get_text('words')
-    head = next(w for w in words if w[4].startswith('日曜'))
+    head = next(w for w in words if w[4].startswith('日曜') or (w[4] == '日' and w[0] < 48))  # 1月から「日」「曜」が別の字になった
     foot = min((w[1] for w in words if '略称' in w[4]), default=page.rect.height)
     days = sorted([((w[1] + w[3]) / 2, int(w[4])) for w in words
                    if w[0] < 52 and re.fullmatch(r'\d{1,2}', w[4]) and head[3] < w[1] < foot], key=lambda d: d[0])
