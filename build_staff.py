@@ -357,6 +357,43 @@ def main():
                             v['l'][i], v['r'][i] = '', []
         x += datetime.timedelta(days=1)
 
+    # ---- 日付つきの教室配当だけが来たとき（特別時間割ではなく、ふだんの時間割の教室だけが変わる日。2026-12-16）
+    #   source/haitou_*.json: {days: {日付: {rooms: {時限: [[教室, 表記]]}, move: [{label, from, to}]}}}
+    #   move は授業の時限の入れかえ。u はその時限に使う教室（先生の表に出ない分も「教室を探す」で使用中にする）
+    for jf in sorted((ROOT / 'source').glob('haitou_*.json')):
+        for d, hd in json.loads(jf.read_text(encoding='utf-8'))['days'].items():
+            day = special.get(d)
+            if not day:
+                wd = datetime.date.fromisoformat(d).weekday()
+                _b, _r = base_on(d)
+                day = special[d] = {'periods': 7, 'note': '', 'fixed': True, 'src': 'ふだんの時間割',
+                                    't': {m: {'l': list(_b[m][wd * 7:wd * 7 + 7]), 'r': list(_r[m][wd * 7:wd * 7 + 7])} for m in _b}}
+            for v in day['t'].values():
+                got = [(mv, v['l'][mv['from'] - 1]) for mv in hd['move'] if norm(v['l'][mv['from'] - 1]) == norm(mv['label'])]
+                for mv, _ in got:
+                    v['l'][mv['from'] - 1], v['r'][mv['from'] - 1] = '', []
+                for mv, lab in got:
+                    if v['l'][mv['to'] - 1]:
+                        print('  要確認: 入れかえ先に予定がある', d, mv['to'], v['l'][mv['to'] - 1].replace('\n', ' '))
+                    v['l'][mv['to'] - 1] = lab
+            day['u'] = {}
+            for p, lst in hd['rooms'].items():
+                tbl = {}
+                for room, lab in lst:
+                    if not norm(lab).startswith('LHR'):   # LHR の 1C・1D は配当表が入れ違い（lhr_fix のまま）
+                        tbl.setdefault(norm(lab), []).append(room)
+                    day['u'].setdefault(p, []).extend(['大教室Ａ', '大教室B'] if room == '大教室' else [room])
+                for n, v in day['t'].items():
+                    lab = v['l'][int(p) - 1]
+                    if norm(lab) in tbl:
+                        v['r'][int(p) - 1] = sorted(set(tbl[norm(lab)]))
+            for n, v in day['t'].items():
+                for i, lab in enumerate(v['l']):
+                    m = re.search(r'中3-([123])', lab)
+                    if m:   # 中学の授業の教室も配当表から（見つからなければ空欄）。併記のコマは高校の教室に足す
+                        hit = [r for r, x in hd['rooms'].get(str(i + 1), []) if norm(x) == norm(kyoka_of.get(n, '') + '3-' + m.group(1))]
+                        v['r'][i] = sorted(set(hit) | (set(v['r'][i]) if '重なり' in lab else set()))
+
     # ---- 先生ごとの予定（教科会など）: source/staff_yotei.csv（先生の名前が入るので公開しない。本人 2026-10-29）
     #   列: 日付, 先生（空白区切りで複数）, 時限（2 や 5-7）, 内容, 場所
     #   特別時間割のない日は、ふだんの時間割を写した日を作って置きかえる
